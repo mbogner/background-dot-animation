@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Background Grid Generator v2</title>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, system-ui, sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+        canvas { width: 100%; height: 100%; object-fit: contain; }
+
+        #ui-panel {
+            position: absolute; top: 20px; right: 20px; background: rgba(255, 255, 255, 0.96);
+            padding: 20px; border-radius: 18px; display: flex; flex-direction: column; gap: 4px;
+            box-shadow: 0 12px 50px rgba(0,0,0,0.15); backdrop-filter: blur(12px); z-index: 10; width: 280px;
+            border: 1px solid rgba(0,0,0,0.08); max-height: calc(100vh - 40px); overflow-y: auto;
+        }
+
+        .section-header {
+            font-size: 8px; font-weight: 900; color: #aaa; text-transform: uppercase;
+            letter-spacing: 1.5px; margin-top: 10px; margin-bottom: 2px;
+            border-bottom: 1px solid #eee; padding-bottom: 4px;
+        }
+        .section-header:first-child { margin-top: 0; }
+
+        .control-group { display: flex; flex-direction: column; position: relative; }
+        .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+        label { font-size: 9px; font-weight: 800; color: #777; text-transform: uppercase; letter-spacing: 0.8px; }
+        .val-badge { font-family: monospace; font-size: 10px; color: #111; font-weight: bold; }
+
+        input[type=range] { width: 100%; cursor: pointer; accent-color: #000; margin: 4px 0; }
+        input[type=color] { width: 100%; height: 24px; border: none; cursor: pointer; background: none; }
+        input[type=number] {
+            width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ddd;
+            font-size: 12px; font-weight: bold; box-sizing: border-box;
+        }
+
+        .toggle-row {
+            display: flex; gap: 4px; margin: 4px 0;
+        }
+        .toggle-btn {
+            flex: 1; padding: 6px 0; border: 2px solid #ddd; border-radius: 6px;
+            cursor: pointer; font-weight: 800; font-size: 9px; text-transform: uppercase;
+            text-align: center; background: white; color: #999; transition: 0.15s;
+        }
+        .toggle-btn.active {
+            border-color: #111; color: #111; background: #f5f5f5;
+        }
+
+        .button-group { display: flex; gap: 8px; margin-top: 5px; flex-direction: column; }
+        button { padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: 800; transition: 0.2s; font-size: 11px; text-transform: uppercase; width: 100%; }
+        #record-loop-btn { background-color: #ff4757; color: white; }
+        #record-timed-btn { background-color: #2d3436; color: white; }
+        #cancel-btn { background-color: #1e272e; color: white; display: none; }
+        button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        button:disabled { background-color: #ccc; cursor: not-allowed; transform: none; }
+
+        .progress-bar-container {
+            width: 100%; height: 6px; background: #eee; border-radius: 3px;
+            overflow: hidden; display: none; margin-top: 4px;
+        }
+        .progress-bar-fill {
+            height: 100%; background: #ff4757; width: 0%; transition: width 0.1s linear; border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <canvas id="mainCanvas"></canvas>
+</div>
+
+<div id="ui-panel">
+    <!-- MOTION -->
+    <div class="section-header">Motion</div>
+
+    <div class="control-group">
+        <div class="label-row"><label>Scroll Mode</label></div>
+        <div class="toggle-row">
+            <div class="toggle-btn active" id="mode-drift" onclick="setScrollMode('drift')">Drift</div>
+            <div class="toggle-btn" id="mode-linear" onclick="setScrollMode('linear')">Linear</div>
+        </div>
+    </div>
+
+    <div id="drift-controls">
+        <div class="control-group">
+            <div class="label-row"><label>Drift X</label><span class="val-badge" id="driftX-val">50</span></div>
+            <input type="range" id="driftX" min="0" max="300" step="1" value="50">
+        </div>
+        <div class="control-group">
+            <div class="label-row"><label>Drift Y</label><span class="val-badge" id="driftY-val">0</span></div>
+            <input type="range" id="driftY" min="0" max="300" step="1" value="0">
+        </div>
+    </div>
+
+    <div id="linear-controls" style="display: none;">
+        <div class="control-group">
+            <div class="label-row"><label>Vel X</label><span class="val-badge" id="velX-val">0.5</span></div>
+            <input type="range" id="velX" min="-5" max="5" step="0.1" value="0.5">
+        </div>
+        <div class="control-group">
+            <div class="label-row"><label>Vel Y</label><span class="val-badge" id="velY-val">0.0</span></div>
+            <input type="range" id="velY" min="-5" max="5" step="0.1" value="0.0">
+        </div>
+    </div>
+
+    <div class="control-group">
+        <div class="label-row"><label>Morph Speed</label><span class="val-badge" id="morphSpeed-val">1.0</span></div>
+        <input type="range" id="morphSpeed" min="0" max="5" step="0.1" value="1.0">
+    </div>
+
+    <!-- NOISE -->
+    <div class="section-header">Noise</div>
+
+    <div class="control-group">
+        <div class="label-row"><label>Scale</label><span class="val-badge" id="noiseScale-val">25</span></div>
+        <input type="range" id="noiseScale" min="1" max="100" step="1" value="25">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Octaves</label><span class="val-badge" id="octaves-val">3</span></div>
+        <input type="range" id="octaves" min="2" max="6" step="1" value="3">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Contrast</label><span class="val-badge" id="contrast-val">1.5</span></div>
+        <input type="range" id="contrast" min="0.5" max="3.0" step="0.1" value="1.5">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Brightness</label><span class="val-badge" id="brightness-val">0.4</span></div>
+        <input type="range" id="brightness" min="0.0" max="1.0" step="0.05" value="0.4">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Min Visibility</label><span class="val-badge" id="minAlpha-val">0.0</span></div>
+        <input type="range" id="minAlpha" min="0" max="1" step="0.05" value="0.0">
+    </div>
+
+    <!-- GRID -->
+    <div class="section-header">Grid</div>
+
+    <div class="control-group">
+        <div class="label-row"><label>Spacing</label><span class="val-badge" id="spacing-val">35</span></div>
+        <input type="range" id="spacing" min="15" max="85" value="35">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Dot Color</label></div>
+        <input type="color" id="dotColor" value="#d1d1d1">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Background Color</label></div>
+        <input type="color" id="bgColor" value="#ffffff">
+    </div>
+
+    <!-- RECORDING -->
+    <div class="section-header">Recording</div>
+
+    <div class="control-group">
+        <div class="label-row"><label>Duration (sec)</label></div>
+        <input type="number" id="loopDuration" value="5" min="1" max="60">
+    </div>
+    <div class="control-group">
+        <div class="label-row"><label>Bitrate (Mbps)</label><span class="val-badge" id="bitrate-val">12</span></div>
+        <input type="range" id="bitrate" min="4" max="40" step="1" value="12">
+    </div>
+
+    <div class="button-group">
+        <button id="record-loop-btn">Record Loop</button>
+        <button id="record-timed-btn">Timed Record</button>
+        <button id="cancel-btn">Cancel</button>
+        <div class="progress-bar-container" id="progress-container">
+            <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ===== Canvas Setup =====
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const W = 1920, H = 1080;
+    canvas.width = W; canvas.height = H;
+
+    // ===== Parameters =====
+    const params = {
+        scrollMode: 'drift',
+        driftX: 50, driftY: 0,
+        velX: 0.5, velY: 0.0,
+        morphSpeed: 1.0,
+        noiseScale: 25, octaves: 3, contrast: 1.5, brightness: 0.4,
+        minAlpha: 0.0, spacing: 35,
+        dotColor: '#d1d1d1', bgColor: '#ffffff',
+        loopDuration: 5, bitrate: 12
+    };
+
+    // ===== UI Binding =====
+    function setScrollMode(mode) {
+        params.scrollMode = mode;
+        document.getElementById('mode-drift').classList.toggle('active', mode === 'drift');
+        document.getElementById('mode-linear').classList.toggle('active', mode === 'linear');
+        document.getElementById('drift-controls').style.display = mode === 'drift' ? '' : 'none';
+        document.getElementById('linear-controls').style.display = mode === 'linear' ? '' : 'none';
+    }
+
+    document.querySelectorAll('#ui-panel input').forEach(input => {
+        input.addEventListener('input', (e) => {
+            let val = e.target.value;
+            if (e.target.type === 'range') {
+                val = parseFloat(val);
+                const badge = document.getElementById(`${e.target.id}-val`);
+                if (badge) badge.innerText = val;
+            } else if (e.target.type === 'number') {
+                val = parseFloat(val);
+            }
+            params[e.target.id] = val;
+            if (e.target.id === 'dotColor') rebuildDotMask();
+        });
+    });
+
+    // ===== 4D Perlin Noise =====
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    const perm = new Uint8Array(512);
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    function lerp(t, a, b) { return a + t * (b - a); }
+
+    // 32 gradient vectors for 4D (from the edges of a tesseract projected down)
+    const GRAD4 = [
+        [0,1,1,1],[0,1,1,-1],[0,1,-1,1],[0,1,-1,-1],
+        [0,-1,1,1],[0,-1,1,-1],[0,-1,-1,1],[0,-1,-1,-1],
+        [1,0,1,1],[1,0,1,-1],[1,0,-1,1],[1,0,-1,-1],
+        [-1,0,1,1],[-1,0,1,-1],[-1,0,-1,1],[-1,0,-1,-1],
+        [1,1,0,1],[1,1,0,-1],[1,-1,0,1],[1,-1,0,-1],
+        [-1,1,0,1],[-1,1,0,-1],[-1,-1,0,1],[-1,-1,0,-1],
+        [1,1,1,0],[1,1,-1,0],[1,-1,1,0],[1,-1,-1,0],
+        [-1,1,1,0],[-1,1,-1,0],[-1,-1,1,0],[-1,-1,-1,0]
+    ];
+
+    function grad4D(hash, x, y, z, w) {
+        const g = GRAD4[hash & 31];
+        return g[0]*x + g[1]*y + g[2]*z + g[3]*w;
+    }
+
+    function rawNoise4D(x, y, z, w) {
+        const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+        const Z = Math.floor(z) & 255, W = Math.floor(w) & 255;
+        x -= Math.floor(x); y -= Math.floor(y);
+        z -= Math.floor(z); w -= Math.floor(w);
+        const fx = fade(x), fy = fade(y), fz = fade(z), fw = fade(w);
+
+        // 16-corner quadrilinear interpolation
+        const p0 = perm[X] + Y;
+        const p1 = perm[X + 1] + Y;
+        const p00 = perm[p0 & 255] + Z;
+        const p01 = perm[(p0 + 1) & 255] + Z;
+        const p10 = perm[p1 & 255] + Z;
+        const p11 = perm[(p1 + 1) & 255] + Z;
+
+        const p000 = perm[p00 & 255] + W;
+        const p001 = perm[(p00 + 1) & 255] + W;
+        const p010 = perm[p01 & 255] + W;
+        const p011 = perm[(p01 + 1) & 255] + W;
+        const p100 = perm[p10 & 255] + W;
+        const p101 = perm[(p10 + 1) & 255] + W;
+        const p110 = perm[p11 & 255] + W;
+        const p111 = perm[(p11 + 1) & 255] + W;
+
+        const n0000 = grad4D(perm[p000 & 255], x, y, z, w);
+        const n1000 = grad4D(perm[p100 & 255], x-1, y, z, w);
+        const n0100 = grad4D(perm[p010 & 255], x, y-1, z, w);
+        const n1100 = grad4D(perm[p110 & 255], x-1, y-1, z, w);
+        const n0010 = grad4D(perm[p001 & 255], x, y, z-1, w);
+        const n1010 = grad4D(perm[p101 & 255], x-1, y, z-1, w);
+        const n0110 = grad4D(perm[p011 & 255], x, y-1, z-1, w);
+        const n1110 = grad4D(perm[p111 & 255], x-1, y-1, z-1, w);
+
+        const n0001 = grad4D(perm[(p000 + 1) & 255], x, y, z, w-1);
+        const n1001 = grad4D(perm[(p100 + 1) & 255], x-1, y, z, w-1);
+        const n0101 = grad4D(perm[(p010 + 1) & 255], x, y-1, z, w-1);
+        const n1101 = grad4D(perm[(p110 + 1) & 255], x-1, y-1, z, w-1);
+        const n0011 = grad4D(perm[(p001 + 1) & 255], x, y, z-1, w-1);
+        const n1011 = grad4D(perm[(p101 + 1) & 255], x-1, y, z-1, w-1);
+        const n0111 = grad4D(perm[(p011 + 1) & 255], x, y-1, z-1, w-1);
+        const n1111 = grad4D(perm[(p111 + 1) & 255], x-1, y-1, z-1, w-1);
+
+        // Interpolate along x
+        const nx000 = lerp(fx, n0000, n1000);
+        const nx100 = lerp(fx, n0100, n1100);
+        const nx010 = lerp(fx, n0010, n1010);
+        const nx110 = lerp(fx, n0110, n1110);
+        const nx001 = lerp(fx, n0001, n1001);
+        const nx101 = lerp(fx, n0101, n1101);
+        const nx011 = lerp(fx, n0011, n1011);
+        const nx111 = lerp(fx, n0111, n1111);
+
+        // Interpolate along y
+        const nxy00 = lerp(fy, nx000, nx100);
+        const nxy10 = lerp(fy, nx010, nx110);
+        const nxy01 = lerp(fy, nx001, nx101);
+        const nxy11 = lerp(fy, nx011, nx111);
+
+        // Interpolate along z
+        const nxyz0 = lerp(fz, nxy00, nxy10);
+        const nxyz1 = lerp(fz, nxy01, nxy11);
+
+        // Interpolate along w
+        return lerp(fw, nxyz0, nxyz1);
+    }
+
+    // ===== Fractal Brownian Motion with 4D noise + circular time =====
+    function fbm(x, y, t) {
+        const timeRadius = params.morphSpeed * 0.5;
+        const angle = t * Math.PI * 2;
+        const z = Math.cos(angle) * timeRadius;
+        const w = Math.sin(angle) * timeRadius;
+
+        let val = 0, amp = 0.5, freq = 1.0;
+        const oct = params.octaves;
+        for (let i = 0; i < oct; i++) {
+            val += rawNoise4D(x * freq, y * freq, z * freq, w * freq) * amp;
+            // Domain rotation to reduce axis-aligned artifacts
+            const nx = x * 0.8 - y * 0.6;
+            const ny = x * 0.6 + y * 0.8;
+            x = nx; y = ny;
+            freq *= 2.0;
+            amp *= 0.5;
+        }
+        return val;
+    }
+
+    // ===== Dot Mask (pre-computed alpha stamp) =====
+    const DOT_RADIUS = 2.2;
+    const MASK_SIZE = Math.ceil(DOT_RADIUS * 2 + 2); // 7
+    const MASK_HALF = MASK_SIZE / 2;
+    let dotMask = new Float32Array(MASK_SIZE * MASK_SIZE);
+    let dotR = 209, dotG = 209, dotB = 209; // from #d1d1d1
+
+    function rebuildDotMask() {
+        const c = params.dotColor;
+        dotR = parseInt(c.slice(1,3), 16);
+        dotG = parseInt(c.slice(3,5), 16);
+        dotB = parseInt(c.slice(5,7), 16);
+
+        for (let my = 0; my < MASK_SIZE; my++) {
+            for (let mx = 0; mx < MASK_SIZE; mx++) {
+                const dx = mx + 0.5 - MASK_HALF;
+                const dy = my + 0.5 - MASK_HALF;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                // Anti-aliased edge: 1px feather
+                let a = Math.max(0, Math.min(1, DOT_RADIUS + 0.5 - dist));
+                dotMask[my * MASK_SIZE + mx] = a;
+            }
+        }
+    }
+    rebuildDotMask();
+
+    // ===== ImageData Pixel Buffer =====
+    const imageData = ctx.createImageData(W, H);
+    const pixels = imageData.data; // Uint8ClampedArray
+
+    function fillBackground() {
+        const c = params.bgColor;
+        const br = parseInt(c.slice(1,3), 16);
+        const bg = parseInt(c.slice(3,5), 16);
+        const bb = parseInt(c.slice(5,7), 16);
+        for (let i = 0; i < pixels.length; i += 4) {
+            pixels[i]   = br;
+            pixels[i+1] = bg;
+            pixels[i+2] = bb;
+            pixels[i+3] = 255;
+        }
+    }
+
+    function stampDot(cx, cy, alpha) {
+        const startX = Math.round(cx - MASK_HALF);
+        const startY = Math.round(cy - MASK_HALF);
+        for (let my = 0; my < MASK_SIZE; my++) {
+            const py = startY + my;
+            if (py < 0 || py >= H) continue;
+            const rowOff = py * W * 4;
+            for (let mx = 0; mx < MASK_SIZE; mx++) {
+                const px = startX + mx;
+                if (px < 0 || px >= W) continue;
+                const maskA = dotMask[my * MASK_SIZE + mx] * alpha;
+                if (maskA < 0.004) continue;
+                const idx = rowOff + px * 4;
+                // Alpha composite: src over dst
+                const invA = 1 - maskA;
+                pixels[idx]   = Math.round(dotR * maskA + pixels[idx]   * invA);
+                pixels[idx+1] = Math.round(dotG * maskA + pixels[idx+1] * invA);
+                pixels[idx+2] = Math.round(dotB * maskA + pixels[idx+2] * invA);
+            }
+        }
+    }
+
+    // ===== Scroll offset computation =====
+    function getSnappedVelocity(vel, totalFrames, spacing) {
+        if (vel === 0) return 0;
+        const totalDisp = vel * totalFrames;
+        const snapped = Math.round(totalDisp / spacing) * spacing;
+        return snapped / totalFrames;
+    }
+
+    function computeOffset(t) {
+        let offX = 0, offY = 0;
+        if (params.scrollMode === 'drift') {
+            const angle = t * Math.PI * 2;
+            offX = Math.cos(angle) * params.driftX;
+            offY = Math.sin(angle) * params.driftY;
+        } else {
+            // Linear mode: snap velocity for seamless loop
+            const fps = 60;
+            const totalFrames = params.loopDuration * fps;
+            const svelX = getSnappedVelocity(params.velX, totalFrames, params.spacing);
+            const svelY = getSnappedVelocity(params.velY, totalFrames, params.spacing);
+            offX = svelX * t * totalFrames;
+            offY = svelY * t * totalFrames;
+        }
+        return { offX, offY };
+    }
+
+    // ===== Core Render =====
+    function renderFrame(t) {
+        fillBackground();
+
+        const { offX, offY } = computeOffset(t);
+        const s = params.spacing;
+        const mappedScale = params.noiseScale * 0.001;
+        const contrast = params.contrast;
+        const brightness = params.brightness;
+        const minAlpha = params.minAlpha;
+
+        const startX = Math.floor(-offX % s);
+        const adjustedStartX = startX < 0 ? startX : startX - s;
+        const startY = Math.floor(-offY % s);
+        const adjustedStartY = startY < 0 ? startY : startY - s;
+
+        for (let x = adjustedStartX; x < W + s; x += s) {
+            for (let y = adjustedStartY; y < H + s; y += s) {
+                const worldX = (x + offX) * mappedScale;
+                const worldY = (y + offY) * mappedScale;
+                const n = fbm(worldX, worldY, t);
+
+                let rawAlpha = n * contrast + brightness;
+                rawAlpha = rawAlpha < 0 ? 0 : rawAlpha > 1 ? 1 : rawAlpha;
+                // Smoothstep
+                let smoothAlpha = rawAlpha * rawAlpha * (3 - 2 * rawAlpha);
+                let finalAlpha = minAlpha + smoothAlpha * (1 - minAlpha);
+
+                if (finalAlpha > 0.01) {
+                    stampDot(x, y, finalAlpha);
+                }
+            }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+    }
+
+    // ===== Preview Animation Loop =====
+    let animStartTime = null;
+    let animRunning = true;
+
+    function animatePreview(timestamp) {
+        if (!animRunning) return;
+        if (animStartTime === null) animStartTime = timestamp;
+        const elapsed = (timestamp - animStartTime) / 1000;
+        const loopSec = params.loopDuration;
+        const t = ((elapsed / loopSec) % 1.0);
+        renderFrame(t);
+        requestAnimationFrame(animatePreview);
+    }
+
+    function startPreview() {
+        animRunning = true;
+        animStartTime = null;
+        requestAnimationFrame(animatePreview);
+    }
+
+    // ===== Recording =====
+    let isRecording = false;
+
+    const recordLoopBtn = document.getElementById('record-loop-btn');
+    const recordTimedBtn = document.getElementById('record-timed-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const progressContainer = document.getElementById('progress-container');
+    const progressFill = document.getElementById('progress-fill');
+
+    function enterRecordingUI() {
+        isRecording = true;
+        recordLoopBtn.style.display = 'none';
+        recordTimedBtn.style.display = 'none';
+        cancelBtn.style.display = 'block';
+        progressContainer.style.display = 'block';
+        progressFill.style.width = '0%';
+        document.querySelectorAll('#ui-panel input').forEach(i => i.disabled = true);
+    }
+
+    function exitRecordingUI() {
+        recordLoopBtn.style.display = 'block';
+        recordTimedBtn.style.display = 'block';
+        cancelBtn.style.display = 'none';
+        cancelBtn.innerText = 'CANCEL';
+        progressContainer.style.display = 'none';
+        document.querySelectorAll('#ui-panel input').forEach(i => i.disabled = false);
+        isRecording = false;
+        startPreview();
+    }
+
+    function getRecorderMime() {
+        let mimeType = 'video/webm;codecs=vp9';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm;codecs=vp8';
+        return mimeType;
+    }
+
+    // --- Record Loop: frame-accurate, deterministic ---
+    recordLoopBtn.onclick = async () => {
+        const loopSec = params.loopDuration;
+        if (isNaN(loopSec) || loopSec <= 0) return alert('Invalid duration.');
+
+        animRunning = false;
+        enterRecordingUI();
+
+        const fps = 60;
+        const totalFrames = Math.round(loopSec * fps);
+        const bitrateVal = params.bitrate * 1_000_000;
+
+        const stream = canvas.captureStream(0);
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, {
+            mimeType: getRecorderMime(),
+            videoBitsPerSecond: bitrateVal
+        });
+        recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        const recorderStopped = new Promise(resolve => { recorder.onstop = resolve; });
+        recorder.start();
+
+        let cancelled = false;
+        cancelBtn.onclick = () => { cancelled = true; };
+
+        for (let frame = 0; frame < totalFrames; frame++) {
+            if (cancelled) break;
+            renderFrame(frame / totalFrames);
+            if (stream.getVideoTracks()[0].requestFrame) {
+                stream.getVideoTracks()[0].requestFrame();
+            }
+            progressFill.style.width = ((frame + 1) / totalFrames * 100).toFixed(1) + '%';
+            await new Promise(r => setTimeout(r, 0));
+        }
+
+        recorder.stop();
+        await recorderStopped;
+
+        if (!cancelled && chunks.length > 0) {
+            const blob = new Blob(chunks, { type: 'video/webm' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `grid-loop-${loopSec}s.webm`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }
+
+        exitRecordingUI();
+    };
+
+    // --- Timed Record: real-time capture with countdown ---
+    recordTimedBtn.onclick = () => {
+        const durationSec = parseFloat(params.loopDuration);
+        if (isNaN(durationSec) || durationSec <= 0) return alert('Invalid duration.');
+
+        enterRecordingUI();
+        // Preview keeps running during timed record
+
+        const bitrateVal = params.bitrate * 1_000_000;
+        const stream = canvas.captureStream(60);
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, {
+            mimeType: getRecorderMime(),
+            videoBitsPerSecond: bitrateVal
+        });
+        recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        recorder.onstop = () => {
+            clearTimeout(recordTimer);
+            clearInterval(countdownInterval);
+            if (chunks.length > 0) {
+                const blob = new Blob(chunks, { type: 'video/webm' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `grid-timed-${durationSec}s.webm`;
+                link.click();
+                URL.revokeObjectURL(link.href);
+            }
+            exitRecordingUI();
+        };
+
+        recorder.start();
+
+        let remaining = Math.ceil(durationSec);
+        cancelBtn.innerText = `CANCEL (${remaining}s)`;
+
+        const countdownInterval = setInterval(() => {
+            remaining--;
+            if (remaining > 0) {
+                cancelBtn.innerText = `CANCEL (${remaining}s)`;
+                progressFill.style.width = ((durationSec - remaining) / durationSec * 100).toFixed(1) + '%';
+            } else {
+                progressFill.style.width = '100%';
+                clearInterval(countdownInterval);
+            }
+        }, 1000);
+
+        const recordTimer = setTimeout(() => {
+            if (recorder.state === 'recording') recorder.stop();
+        }, durationSec * 1000);
+
+        cancelBtn.onclick = () => {
+            clearTimeout(recordTimer);
+            clearInterval(countdownInterval);
+            if (recorder.state === 'recording') recorder.stop();
+        };
+    };
+
+    // ===== Start =====
+    startPreview();
+</script>
+</body>
+</html>
